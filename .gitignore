@@ -1,0 +1,26 @@
+# Dados e progresso locais
+progresso.json
+personagem.json
+recompensas.json
+controle.json
+guia-origem.json
+build-referencia.json
+build-referencia-corrompida-*.json
+
+# Arquivos temporários e registros de execução
+inicializacao.*.txt
+.build-ref-*.tmp
+.progresso-*.tmp
+.recompensas-*.tmp
+.guia-origem-*.tmp
+backup-*/
+
+# Componentes de versões antigas que não são usados pelo guia web
+Guia.ps1
+ItemWatcher.cs
+ItemWatcher.ps1
+guide-update.js
+LEIA-ME.md
+Abrir Guia - painel antigo.cmd
+
+node_modules/
