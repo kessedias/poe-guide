@@ -3,15 +3,21 @@ const $ = selector => document.querySelector(selector);
 const tasks = [...document.querySelectorAll('[data-key]')];
 const level = $('#level');
 let token = '', initialized = false, saving = false, dirty = false, dirtyLevel = false;
+let trackerInitialized = false, trackerSaving = false, trackerDirty = false;
 let rewardFingerprint = '', rewardSaving = false;
 const number = value => Math.max(1, Math.min(100, Number.parseInt(value, 10) || 1));
+const trackerNameField = $('#tracker-name');
+function trackerMessage(name, last) {
+  if (!name) return 'Informe o nome exato para acompanhar subidas de nível.';
+  return last ? `Última subida registrada: nível ${last.level} em ${last.time}.` : `Aguardando a próxima subida de nível de ${name}.`;
+}
 function render() {
   const n = number(level.value), complete = tasks.filter(x => x.checked).length;
-  $('#percent').textContent = Math.round(complete / tasks.length * 100);
-  $('#bar').style.width = Math.round(complete / tasks.length * 100) + '%';
+  const percent = tasks.length ? Math.round(complete / tasks.length * 100) : 0;
+  $('#percent').textContent = percent;
+  $('#bar').style.width = percent + '%';
+  $('#level-display').textContent = n;
   $('#count').textContent = `${complete} de ${tasks.length} objetivos`;
-  $('#next').textContent = n < 10 ? 'Fortaleça Spark e Frost Bomb; confira seus suportes.' : n < 14 ? 'Prepare-se para Orb of Storms e confira suas gemas.' : n < 22 ? 'Confira Orb of Storms e o primeiro teste de ascendência.' : 'Confira Elemental Weakness, os conjuntos e a ascendência.';
-  for (const entry of document.querySelectorAll('[data-reference-level]')) { const target=Number(entry.dataset.referenceLevel); entry.textContent = n >= target ? `Referência do arquivo: nível ${target}+ · já alcançada` : `Referência do arquivo: nível ${target}+`; }
 }
 function change() { if (!initialized) return; render(); dirty = true; save(); }
 async function save() {
@@ -22,7 +28,7 @@ async function save() {
   try {
     const res = await fetch('/api/progress', {method:'POST',headers:{'Content-Type':'application/json','X-Guide-Token':token},body:JSON.stringify({level:number(level.value),done,manualLevel})});
     if (!res.ok) throw new Error('save');
-    $('#status').textContent = 'Progresso salvo neste computador. Objetivos são marcados por você.';
+    $('#status').textContent = 'Progresso salvo neste computador.';
   } catch { dirty = true; dirtyLevel ||= manualLevel; $('#status').textContent = 'Não foi possível salvar. Verifique o servidor e tente novamente.'; }
   saving = false;
   if (dirty && $('#status').textContent.startsWith('Progresso')) save();
@@ -32,20 +38,25 @@ async function refresh() {
     const response = await fetch('/api/state', {cache:'no-store'});
     if (!response.ok) throw new Error('state');
     const state = await response.json(); token = state.token;
+    $('#tracker-save').disabled = false;
     if (!initialized) {
       level.value = number(state.progress.level);
       for (const task of tasks) task.checked = !!state.progress.done[task.dataset.key];
       initialized = true; render();
     }
     else if (!saving && !dirty && number(level.value) !== state.progress.level) { level.value=number(state.progress.level); render(); }
-    $('#level-source').textContent = state.tracker.last ? `Última subida de ${state.tracker.name}: nível ${state.tracker.last.level} em ${state.tracker.last.time}` : `Aguardando próxima subida de ${state.tracker.name} no registro; ajuste manual disponível.`;
+    const trackedName = state.tracker?.name || '';
+    $('#tracked-character').textContent = trackedName || 'Não configurada';
+    $('#character-class').textContent = state.tracker?.class || 'Ainda não identificado no log';
+    $('#log-detail').textContent = state.logAvailable ? 'Client.txt conectado' : 'Client.txt não localizado';
+    if (!trackerDirty && !trackerSaving && (!trackerInitialized || trackerNameField.value !== trackedName)) trackerNameField.value = trackedName;
+    if (!trackerDirty && !trackerSaving) $('#tracker-status').textContent = trackerMessage(trackedName, state.tracker?.last);
+    trackerInitialized = true;
+    $('#level-source').textContent = state.tracker?.last ? `Nível ${state.tracker.last.level} · ${state.tracker.last.time}` : trackedName ? 'Aguardando uma nova subida de nível.' : 'Sem personagem monitorada; ajuste manual.';
     $('#connection').textContent = state.logAvailable ? 'Log local conectado' : 'Log indisponível';
     $('#connection').parentElement.classList.toggle('is-offline', !state.logAvailable);
     $('#area').textContent = state.scene?.name || 'Nenhuma cena observada';
     $('#area-time').textContent = state.scene ? `${state.scene.time} · Pode estar desatualizada ou ser de outra personagem.` : 'Pode estar desatualizada ou ser de outra personagem.';
-    const guide = state.areaGuide;
-    $('#area-guide-title').textContent = guide?.title || 'Nenhuma orientação verificada para a última cena.';
-    $('#area-guide-detail').textContent = guide?.detail || 'A área pode ser antiga ou não estar incluída neste guia.';
     const rewards = Array.isArray(state.rewards) ? state.rewards : [];
     const rewardList = $('#reward-list');
     const fingerprint = JSON.stringify([rewards,state.rewardDone || {}]);
@@ -74,6 +85,28 @@ async function refresh() {
   } catch { $('#connection').textContent = 'Servidor indisponível'; $('#connection').parentElement.classList.add('is-offline'); $('#status').textContent = 'Servidor indisponível. Reabra o Guia Web para reconectar.'; }
 }
 tasks.forEach(task => task.addEventListener('change', change));
+trackerNameField.addEventListener('input', () => { trackerDirty = true; $('#tracker-status').textContent = 'Salve o nome para atualizar o acompanhamento.'; });
+$('#tracker-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  trackerSaving = true;
+  $('#tracker-save').disabled = true;
+  $('#tracker-status').textContent = 'Salvando…';
+  try {
+    const response = await fetch('/api/tracker', {method:'POST',headers:{'Content-Type':'application/json','X-Guide-Token':token},body:JSON.stringify({name:trackerNameField.value})});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Não foi possível salvar o nome.');
+    trackerNameField.value = data.tracker.name;
+    trackerDirty = false;
+    $('#tracker-status').textContent = trackerMessage(data.tracker.name, null);
+    $('#status').textContent = data.tracker.name ? `Acompanhamento ativado para ${data.tracker.name}.` : 'Acompanhamento de personagem desativado.';
+    await refresh();
+  } catch (error) {
+    $('#tracker-status').textContent = error.message || 'Não foi possível salvar o nome.';
+  } finally {
+    trackerSaving = false;
+    $('#tracker-save').disabled = false;
+  }
+});
 $('#item-form').addEventListener('submit', async event => {
   event.preventDefault();
   const text = $('#item-text').value;

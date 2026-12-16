@@ -6,6 +6,6 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-start "Servidor - Guia Blood Mage" /min cmd /c "node server.js"
+start "Servidor - Guia de Builds" /min cmd /c "node server.js"
 timeout /t 2 /nobreak >nul
 start "" "http://127.0.0.1:18972"
